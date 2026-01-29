@@ -1,0 +1,326 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Origin type for flexible input sources
+enum RecordOrigin {
+  MANUAL
+  IMPORT
+  API
+  SYSTEM
+}
+
+// Driver status
+enum DriverStatus {
+  ACTIVE
+  INACTIVE
+  BLACKLISTED
+}
+
+// Lead status
+enum LeadStatus {
+  INTERESTED
+  NOT_INTERESTED
+  UNREACHABLE
+  SENT_TO_PIPELINE
+  CONVERTED_TO_DRIVER
+}
+
+// Onboarding status
+enum OnboardingStatus {
+  PENDING
+  READY
+  ONBOARDED
+  DROPPED
+}
+
+// Alignment status
+enum AlignmentStatus {
+  OPEN
+  ALIGNED
+  CLOSED
+}
+
+// Shortage status
+enum ShortageStatus {
+  OPEN
+  IN_PROGRESS
+  CLOSED
+}
+
+// Verification status
+enum VerificationStatus {
+  PENDING
+  SOURCED_BY_CITYFLO
+  SOURCED_BY_OPERATOR
+  OLD_ONBOARDED_DRIVER
+  REPLACEMENT_PROVIDED
+}
+
+// Debit decision
+enum DebitDecision {
+  PENDING
+  DEBIT_APPLICABLE
+  DEBIT_ALREADY_DONE
+  NO_DEBIT
+}
+
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  name      String?
+  image     String?
+  role      String   @default("USER") // USER, ADMIN, TEAM_LEAD
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Driver {
+  id            String       @id @default(cuid())
+  driverCode    String?      @unique // Legacy ID from Excel
+  name          String
+  mobile        String       @unique
+  status        DriverStatus @default(INACTIVE)
+  workingStatus String? // Working, Inactive, Blacklist
+  team          String?
+
+  // Origin tracking
+  origin          RecordOrigin @default(MANUAL)
+  originReference String? // Sheet name or system identifier
+
+  // Personal details
+  dateOfBirth       DateTime?
+  age               Int?
+  drivingLicense    String?
+  badgeNo           String?
+  dlIssueDate       DateTime?
+  dlExpiryDate      DateTime?
+  aadharNo          String?
+  relativeName      String?
+  relativeContact   String?
+  hometown          String?
+  yearsOfDriving    Int?
+  residenceLocation String?
+
+  // Onboarding info
+  onboardingDate DateTime?
+  sourcedBy      String?
+  onboardedBy    String?
+  referralBonus  Decimal?
+
+  // Training & compliance
+  softSkillSession String?
+  medicalCheckup   String?
+  medicalDate      DateTime?
+  digilocker       String?
+  pcc              String?
+  insurance        String?
+  bs6Training      String?
+  ioUpdate         String?
+  uniformStatus    String?
+
+  // Leave tracking
+  leaveStatus String? // On Leave, Going On Leave
+  leaveFrom   DateTime?
+  leaveTo     DateTime?
+
+  // Termination info
+  dateOfLeaving          DateTime?
+  terminationReason      String?
+  terminationDescription String?
+  terminationProof       String?
+
+  remarks String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  pipeline       DriverPipeline?
+  shortagesAsOld DriverShortage[]  @relation("OldDriver")
+  shortagesAsNew DriverShortage[]  @relation("NewDriver")
+  alignments     DriverAlignment[]
+}
+
+model DriverLead {
+  id       String     @id @default(cuid())
+  name     String
+  mobile   String
+  team     String?
+  location String?
+  license  String?
+  source   String? // Work India, Apna, etc.
+  status   LeadStatus @default(INTERESTED)
+  remarks  String?
+
+  // Follow-up tracking
+  followUp1Date    DateTime?
+  followUp1Remarks String?
+  followUp2Date    DateTime?
+  followUp2Remarks String?
+  followUp3Date    DateTime?
+  followUp3Remarks String?
+  followUp4Date    DateTime?
+  followUp4Remarks String?
+  callingDate      DateTime?
+
+  // Origin tracking
+  origin          RecordOrigin @default(MANUAL)
+  originReference String?
+  dataDate        DateTime?
+  month           Int?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model DriverPipeline {
+  id       String  @id @default(cuid())
+  driverId String? @unique
+  driver   Driver? @relation(fields: [driverId], references: [id])
+
+  // If not linked to driver yet
+  name   String?
+  mobile String?
+
+  team             String?
+  alignmentStatus  AlignmentStatus  @default(OPEN)
+  onboardingStatus OnboardingStatus @default(PENDING)
+  preferredHub     String?
+  location         String?
+  source           String?
+  remarks          String?
+
+  // Follow-up
+  followUpDate    DateTime?
+  followUpRemarks String?
+
+  // Dates
+  entryDate     DateTime?
+  alignmentDate DateTime?
+
+  // Origin tracking
+  origin          RecordOrigin @default(MANUAL)
+  originReference String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model DriverShortage {
+  id         String         @id @default(cuid())
+  busNo      String?
+  regNumber  String?
+  business   String? // B2C, B2B
+  type       String? // Shortage, etc.
+  status     ShortageStatus @default(OPEN)
+  assignedTo String? // Team member
+  closingDate DateTime?
+
+  // Old driver info
+  oldDriverId      String?
+  oldDriver        Driver? @relation("OldDriver", fields: [oldDriverId], references: [id])
+  oldDriverName    String? // Fallback if not linked
+  oldDriverContact String?
+  oldDriverRemarks String?
+
+  // New driver info
+  newDriverId      String?
+  newDriver        Driver? @relation("NewDriver", fields: [newDriverId], references: [id])
+  newDriverName    String?
+  newDriverContact String?
+
+  // Location & route
+  hub          String?
+  priority     String?
+  baseLocation String?
+  currentRoute String?
+  routeLaunch  String?
+
+  // Dates
+  startDate DateTime?
+  endDate   DateTime?
+
+  // Reason
+  reasonForLeaving  String?
+  reasonDescription String?
+  month             DateTime?
+
+  // Operator
+  operator String?
+
+  // Verification
+  verificationStatus   VerificationStatus @default(PENDING)
+  verificationComments String?
+
+  // Debit
+  debitStatus       DebitDecision @default(PENDING)
+  busStatusTomorrow String?
+
+  // Origin tracking
+  origin          RecordOrigin @default(MANUAL)
+  originReference String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  debitLogs OperatorDebitLog[]
+}
+
+model OperatorDebitLog {
+  id         String         @id @default(cuid())
+  shortageId String
+  shortage   DriverShortage @relation(fields: [shortageId], references: [id])
+
+  logDate      DateTime @default(now())
+  busNo        String?
+  regNumber    String?
+  business     String?
+  operator     String?
+  currentRoute String?
+
+  oldDriverName    String?
+  oldDriverContact String?
+  newDriverName    String?
+  newDriverContact String?
+
+  debitDecision DebitDecision
+  debitReason   String?
+  debitAmount   Decimal?
+  debitDate     DateTime?
+
+  createdAt DateTime @default(now())
+}
+
+model DriverAlignment {
+  id       String  @id @default(cuid())
+  driverId String?
+  driver   Driver? @relation(fields: [driverId], references: [id])
+
+  name             String?
+  mobile           String?
+  activeStatus     String?
+  sourcedBy        String?
+  sourcedByPerson  String?
+  reqStatus        String?
+  operator         String?
+  location         String?
+  busNo            String?
+  remarks          String?
+  firstRideDate    DateTime?
+  driverSideRemark String?
+  debitDate        DateTime?
+  debitAmount      Decimal?
+
+  entryDate DateTime?
+
+  origin RecordOrigin @default(MANUAL)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
